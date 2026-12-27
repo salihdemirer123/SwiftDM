@@ -1,0 +1,7 @@
+Initial public release v1.0.0:
+- Mozilla GeckoView browser with built-in WebExtension media sniffer
+- Draggable IDM-style download button & quality selector
+- 8-thread Range download engine with pause/resume & Foreground Service
+- Adaptive HLS (.m3u8) parallel downloader with FFmpeg lossless MP4 remux
+- Hybrid NewPipeExtractor + yt-dlp YouTube & social media Share Intent support
+- Bilingual English & Turkish UI + dark splash screen

@@ -1,0 +1,7 @@
+İlk herkese açık sürüm v1.0.0:
+- Dahili WebExtension medya yakalayıcılı Mozilla GeckoView tarayıcı
+- Sürüklenebilir IDM tarzı indirme butonu ve kalite seçici
+- Duraklatma/devam destekli 8 parçacıklı indirme motoru ve Foreground Service
+- Kayıpsız FFmpeg MP4 birleştirmeli dinamik HLS (.m3u8) indirici
+- Hızlı YouTube (NewPipeExtractor) ve sosyal medya (yt-dlp) Paylaş → İndir desteği
+- Türkçe/İngilizce dil desteği ve koyu açılış ekranı

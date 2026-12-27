@@ -1,0 +1,21 @@
+{
+  "manifest_version": 2,
+  "name": "SwiftDM Media Sniffer",
+  "version": "1.0.0",
+  "description": "Detects video and streaming media URLs with session headers for SwiftDM.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "idm-media-sniffer@idm.mobile"
+    }
+  },
+  "permissions": [
+    "webRequest",
+    "<all_urls>",
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  }
+}

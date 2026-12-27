@@ -1,0 +1,1 @@
+Açık kaynaklı GeckoView tarayıcılı ve çok parçacıklı medya indirici (MP4, HLS, YouTube)

@@ -1,0 +1,10 @@
+SwiftDM (Swift Download Manager) is an open-source, ad-free Android browser and IDM-style media download manager powered by Mozilla GeckoView.
+
+Features:
+- Real Mozilla GeckoView browser engine (no Android WebView) with built-in WebExtension media sniffer.
+- Floating draggable download button that captures MP4, WebM, and HLS (.m3u8) streams along with active session headers (Cookie, User-Agent, Referer).
+- Multi-threaded Range downloader (up to 8 parallel threads) with pause, resume, and background Foreground Service notifications.
+- Adaptive HLS (.m3u8) downloader with quality picker, AES-128 & fMP4 support, dynamic rate-limit control, and lossless FFmpeg MP4 remuxing.
+- Fast YouTube & social media extraction via hybrid NewPipeExtractor + yt-dlp with Share Intent quick popup and one-tap yt-dlp updates.
+- Bilingual UI (English & Turkish) with Material 3 dark theme.
+- No DRM bypass, no ads, no tracking, no SYSTEM_ALERT_WINDOW overlay permission.
