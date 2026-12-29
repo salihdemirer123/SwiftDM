@@ -24,17 +24,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -47,7 +46,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,22 +56,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.idm.mobile.cookies.SocialPlatform
 import com.idm.mobile.download.DownloadEntity
 import com.idm.mobile.download.DownloadFormatting
 import com.idm.mobile.download.DownloadStatus
+import com.idm.mobile.download.ytdlp.YtDlpManager
 import com.idm.mobile.ui.browser.LanguageSelectionDialog
+import com.idm.mobile.ui.cookies.CookieSessionsBottomSheet
 import com.idm.mobile.ui.i18n.LanguageManager
 import com.idm.mobile.ui.i18n.LocalAppStrings
 
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadEntity>,
-    ytDlpVersion: String,
-    ytDlpUpdateState: YtDlpUpdateState,
-    onRefreshYtDlpVersion: () -> Unit,
-    onUpdateYtDlpClick: () -> Unit,
-    onClearYtDlpUpdateState: () -> Unit,
     onBack: () -> Unit,
+    onOpenPlatformLogin: (SocialPlatform) -> Unit,
+    onOpenUrlInBrowser: (String) -> Unit,
     onPause: (Long) -> Unit,
     onResume: (Long) -> Unit,
     onCancel: (Long) -> Unit,
@@ -82,14 +80,8 @@ fun DownloadsScreen(
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val strings = LocalAppStrings.current
-    var showUpdateDialog by remember { mutableStateOf(false) }
+    var showSessionsSheet by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(showUpdateDialog) {
-        if (showUpdateDialog) {
-            onRefreshYtDlpVersion()
-        }
-    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -136,17 +128,13 @@ fun DownloadsScreen(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(strings.langCode.uppercase())
                     }
-                    TextButton(
-                        onClick = { showUpdateDialog = true },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    IconButton(
+                        onClick = { showSessionsSheet = true }
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            imageVector = Icons.Rounded.Cookie,
+                            contentDescription = strings.sessionsButtonTooltip
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("yt-dlp")
                     }
                 }
             }
@@ -195,7 +183,15 @@ fun DownloadsScreen(
                             onPause = { onPause(item.id) },
                             onResume = { onResume(item.id) },
                             onCancel = { onCancel(item.id) },
-                            onDelete = { onDelete(item) }
+                            onDelete = { onDelete(item) },
+                            onOpenAuthLogin = { platform ->
+                                if (platform != null) {
+                                    onOpenPlatformLogin(platform)
+                                } else {
+                                    showSessionsSheet = true
+                                }
+                            },
+                            onOpenInBrowser = { onOpenUrlInBrowser(item.url) }
                         )
                     }
                 }
@@ -214,81 +210,10 @@ fun DownloadsScreen(
         )
     }
 
-    if (showUpdateDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                if (ytDlpUpdateState !is YtDlpUpdateState.Updating) {
-                    showUpdateDialog = false
-                    onClearYtDlpUpdateState()
-                }
-            },
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.SystemUpdate,
-                    contentDescription = null
-                )
-            },
-            title = { Text(strings.ytDlpEngineTitle) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = strings.currentVersionLabel(ytDlpVersion.ifBlank { strings.preparing }),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = strings.ytDlpUpdateInfoDesc,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    when (ytDlpUpdateState) {
-                        YtDlpUpdateState.Idle -> Unit
-                        YtDlpUpdateState.Updating -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
-                                Text(
-                                    text = strings.updatingYtDlp,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                        is YtDlpUpdateState.Finished -> {
-                            Text(
-                                text = ytDlpUpdateState.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (ytDlpUpdateState.success) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                },
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                FilledTonalButton(
-                    onClick = onUpdateYtDlpClick,
-                    enabled = ytDlpUpdateState !is YtDlpUpdateState.Updating
-                ) {
-                    Text(strings.updateYtDlpBtn)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showUpdateDialog = false
-                        onClearYtDlpUpdateState()
-                    },
-                    enabled = ytDlpUpdateState !is YtDlpUpdateState.Updating
-                ) {
-                    Text(strings.close)
-                }
-            }
+    if (showSessionsSheet) {
+        CookieSessionsBottomSheet(
+            onDismiss = { showSessionsSheet = false },
+            onOpenPlatformLogin = onOpenPlatformLogin
         )
     }
 }
@@ -299,7 +224,9 @@ private fun DownloadItemCard(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onCancel: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onOpenAuthLogin: (SocialPlatform?) -> Unit,
+    onOpenInBrowser: () -> Unit
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -526,15 +453,66 @@ private fun DownloadItemCard(
                 }
             }
 
+            val isAuthError = status == DownloadStatus.FAILED && (
+                YtDlpManager.isAuthRequiredError(item.errorMessage) ||
+                    item.errorMessage == strings.authRequiredError ||
+                    item.errorMessage?.contains("giriş/yaş doğrulaması", ignoreCase = true) == true ||
+                    item.errorMessage?.contains("sign-in or age verification", ignoreCase = true) == true
+                )
+            val isBotBlocked = status == DownloadStatus.FAILED && !isAuthError &&
+                YtDlpManager.isBotBlockedError(item.errorMessage)
+            val authPlatform = if (isAuthError) SocialPlatform.fromUrl(item.url) else null
+
             if (status == DownloadStatus.FAILED && !item.errorMessage.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = item.errorMessage,
+                    text = when {
+                        isAuthError -> strings.authRequiredError
+                        isBotBlocked -> strings.botBlockedHint
+                        else -> item.errorMessage
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (isAuthError) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = { onOpenAuthLogin(authPlatform) },
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cookie,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (authPlatform != null) {
+                                strings.openPlatformLogin(authPlatform.displayName)
+                            } else {
+                                strings.sessionsTitle
+                            }
+                        )
+                    }
+                } else if (isBotBlocked) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = onOpenInBrowser,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInBrowser,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.openInBrowser)
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))

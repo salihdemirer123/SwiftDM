@@ -219,10 +219,10 @@ browser.webRequest.onHeadersReceived.addListener(
       };
 
       browser.runtime.sendNativeMessage(NATIVE_APP, payload).catch((err) => {
-        console.error("IDM Media Sniffer sendNativeMessage error:", err);
+        console.error("SwiftDM Media Sniffer sendNativeMessage error:", err);
       });
     } catch (e) {
-      console.error("IDM Media Sniffer error:", e);
+      console.error("SwiftDM Media Sniffer error:", e);
     }
   },
   { urls: ["<all_urls>"] },
@@ -233,3 +233,164 @@ browser.webRequest.onErrorOccurred.addListener(
   (details) => cleanupRequestCache(details.requestId),
   { urls: ["<all_urls>"] }
 );
+
+// =========================================================================
+// Live Cookie Bridge (2-Way Native Messaging Port for SwiftDM v1.1)
+// Reads HttpOnly + Secure cookies directly from GeckoView's cookie store.
+// =========================================================================
+
+async function fetchCookiesForDomains(domains) {
+  const dedup = new Map();
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  for (const domain of domains) {
+    if (!domain) continue;
+    const queries = [{ domain }];
+    // Also query partitioned storage when supported by Gecko
+    queries.push({ domain, partitionKey: {} });
+
+    for (const q of queries) {
+      try {
+        const list = await browser.cookies.getAll(q);
+        if (!Array.isArray(list)) continue;
+        for (const c of list) {
+          if (!c || !c.name) continue;
+          // Skip expired cookies
+          if (!c.session && typeof c.expirationDate === "number" && c.expirationDate > 0 && c.expirationDate < nowSec) {
+            continue;
+          }
+          const key = `${c.domain}|${c.path || "/"}|${c.name}`;
+          if (!dedup.has(key)) {
+            dedup.set(key, {
+              domain: c.domain || domain,
+              hostOnly: Boolean(c.hostOnly),
+              path: c.path || "/",
+              secure: Boolean(c.secure),
+              httpOnly: Boolean(c.httpOnly),
+              session: Boolean(c.session),
+              expirationDate: typeof c.expirationDate === "number" ? Math.floor(c.expirationDate) : 0,
+              name: c.name,
+              value: c.value || "",
+              storeId: c.storeId || "",
+              firstPartyDomain: c.firstPartyDomain || "",
+              partitionKey: c.partitionKey || null
+            });
+          }
+        }
+      } catch (e) {
+        // Ignore unsupported query option (e.g. partitionKey on older Gecko)
+      }
+    }
+  }
+  return Array.from(dedup.values());
+}
+
+async function clearCookiesForDomains(domains) {
+  let removedCount = 0;
+  for (const domain of domains) {
+    if (!domain) continue;
+    const queries = [{ domain }, { domain, partitionKey: {} }];
+    for (const q of queries) {
+      try {
+        const list = await browser.cookies.getAll(q);
+        if (!Array.isArray(list)) continue;
+        for (const c of list) {
+          if (!c || !c.name || !c.domain) continue;
+          const cleanHost = c.domain.startsWith(".") ? c.domain.slice(1) : c.domain;
+          const scheme = c.secure ? "https://" : "http://";
+          const path = c.path || "/";
+          const removeDetails = {
+            url: `${scheme}${cleanHost}${path}`,
+            name: c.name
+          };
+          if (c.storeId) removeDetails.storeId = c.storeId;
+          if (c.firstPartyDomain) removeDetails.firstPartyDomain = c.firstPartyDomain;
+          if (c.partitionKey) removeDetails.partitionKey = c.partitionKey;
+          try {
+            const removed = await browser.cookies.remove(removeDetails);
+            if (removed) removedCount++;
+          } catch (_) {
+            // Retry without optional attributes
+            try {
+              const fallback = await browser.cookies.remove({
+                url: `${scheme}${cleanHost}${path}`,
+                name: c.name
+              });
+              if (fallback) removedCount++;
+            } catch (__) {}
+          }
+        }
+      } catch (_) {}
+    }
+  }
+  return removedCount;
+}
+
+let cookiePort = null;
+
+function connectCookiePort() {
+  try {
+    cookiePort = browser.runtime.connectNative(NATIVE_APP);
+    cookiePort.onMessage.addListener(async (msg) => {
+      if (!msg || !msg.requestId) return;
+      const requestId = msg.requestId;
+      const action = msg.action || "";
+      try {
+        if (action === "get_cookies") {
+          const domains = Array.isArray(msg.domains) ? msg.domains : [];
+          const cookies = await fetchCookiesForDomains(domains);
+          // Strip internal partitionKey object before returning clean JSON
+          const cleanCookies = cookies.map((c) => ({
+            domain: c.domain,
+            hostOnly: c.hostOnly,
+            path: c.path,
+            secure: c.secure,
+            httpOnly: c.httpOnly,
+            session: c.session,
+            expirationDate: c.expirationDate,
+            name: c.name,
+            value: c.value
+          }));
+          cookiePort.postMessage({
+            requestId,
+            ok: true,
+            userAgent: navigator.userAgent || "",
+            cookies: cleanCookies
+          });
+        } else if (action === "clear_cookies") {
+          const domains = Array.isArray(msg.domains) ? msg.domains : [];
+          const removedCount = await clearCookiesForDomains(domains);
+          cookiePort.postMessage({
+            requestId,
+            ok: true,
+            removedCount
+          });
+        } else {
+          cookiePort.postMessage({
+            requestId,
+            ok: false,
+            error: `Unknown action: ${action}`
+          });
+        }
+      } catch (err) {
+        try {
+          cookiePort.postMessage({
+            requestId,
+            ok: false,
+            error: String(err && err.message ? err.message : err)
+          });
+        } catch (_) {}
+      }
+    });
+
+    cookiePort.onDisconnect.addListener(() => {
+      cookiePort = null;
+      setTimeout(connectCookiePort, 1500);
+    });
+  } catch (e) {
+    console.error("SwiftDM Cookie Port connect error:", e);
+    setTimeout(connectCookiePort, 2000);
+  }
+}
+
+connectCookiePort();

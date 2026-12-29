@@ -1,0 +1,6 @@
+SwiftDM v1.1.0:
+- Social Sessions (Cookie) manager for TikTok, Instagram, X (Twitter), and YouTube with live login indicators & per-platform cookie clear
+- Anonymous-first yt-dlp downloads with automatic live GeckoView cookie bridge fallback for age/login-gated posts
+- One-tap "Open in Browser" fallback for anti-bot blocked streams
+- 24-hour throttled, download-safe background yt-dlp auto-updater
+- Dedicated Home button in the browser top bar

@@ -1,5 +1,6 @@
 package com.idm.mobile
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -26,8 +27,11 @@ import com.idm.mobile.ui.browser.BrowserViewModel
 import com.idm.mobile.ui.i18n.LanguageManager
 import com.idm.mobile.ui.splash.SplashScreen
 import com.idm.mobile.ui.theme.IdmMobileTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
+
+    private val pendingOpenUrl = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,14 +41,27 @@ class MainActivity : ComponentActivity() {
         )
         LanguageManager.init(applicationContext)
 
-        // Initialize YoutubeDL + FFmpeg and silently check for yt-dlp updates in background (main UI process only)
+        // Initialize YoutubeDL + FFmpeg and check for updates at most once every 24h in background
         YtDlpManager.prewarmAndAutoUpdateAsync(applicationContext)
+
+        intent?.getStringExtra(EXTRA_OPEN_URL)?.takeIf { it.isNotBlank() }?.let {
+            pendingOpenUrl.value = it
+        }
 
         setContent {
             IdmMobileTheme {
                 val browserViewModel: BrowserViewModel = viewModel()
                 val browserUiState by browserViewModel.uiState.collectAsState()
+                val externalOpenUrl by pendingOpenUrl.collectAsState()
                 var showSplash by rememberSaveable { mutableStateOf(true) }
+
+                LaunchedEffect(externalOpenUrl) {
+                    val target = externalOpenUrl
+                    if (!target.isNullOrBlank()) {
+                        browserViewModel.loadInput(target)
+                        pendingOpenUrl.value = null
+                    }
+                }
 
                 LaunchedEffect(showSplash) {
                     if (!showSplash) {
@@ -73,5 +90,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_OPEN_URL)?.takeIf { it.isNotBlank() }?.let {
+            pendingOpenUrl.value = it
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_URL = "extra_open_url"
     }
 }

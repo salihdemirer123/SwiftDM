@@ -3,6 +3,7 @@ package com.idm.mobile.ui.downloads
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.idm.mobile.cookies.SocialPlatform
 import com.idm.mobile.download.AppDatabase
 import com.idm.mobile.download.DownloadEntity
 import com.idm.mobile.download.DownloadForegroundService
@@ -12,6 +13,7 @@ import com.idm.mobile.download.MultiThreadDownloadEngine
 import com.idm.mobile.download.hls.HlsPlaylist
 import com.idm.mobile.download.hls.HlsPlaylistParser
 import com.idm.mobile.download.hls.HlsVariant
+import com.idm.mobile.download.ytdlp.YtDlpAuthRequiredException
 import com.idm.mobile.download.ytdlp.YtDlpFormatOption
 import com.idm.mobile.download.ytdlp.YtDlpManager
 import com.idm.mobile.download.ytdlp.YtDlpVideoResult
@@ -45,7 +47,11 @@ sealed class YtDlpSheetState {
     ) : YtDlpSheetState()
     data class Loading(val url: String) : YtDlpSheetState()
     data class Ready(val result: YtDlpVideoResult) : YtDlpSheetState()
-    data class Error(val url: String, val message: String) : YtDlpSheetState()
+    data class Error(
+        val url: String,
+        val message: String,
+        val authPlatform: SocialPlatform? = null
+    ) : YtDlpSheetState()
 }
 
 sealed class YtDlpUpdateState {
@@ -154,10 +160,19 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             try {
                 val result = YtDlpManager.fetchVideoInfo(getApplication(), url)
                 _ytDlpSheetState.value = YtDlpSheetState.Ready(result)
-            } catch (e: Exception) {
+            } catch (e: YtDlpAuthRequiredException) {
                 _ytDlpSheetState.value = YtDlpSheetState.Error(
                     url = url,
-                    message = e.message ?: LanguageManager.strings(getApplication()).resolveFailedTitle
+                    message = e.message,
+                    authPlatform = e.platform ?: SocialPlatform.fromUrl(url)
+                )
+            } catch (e: Exception) {
+                val s = LanguageManager.strings(getApplication())
+                val isAuth = YtDlpManager.isAuthRequiredError(e.message)
+                _ytDlpSheetState.value = YtDlpSheetState.Error(
+                    url = url,
+                    message = if (isAuth) s.authRequiredError else (e.message ?: s.resolveFailedTitle),
+                    authPlatform = if (isAuth) SocialPlatform.fromUrl(url) else null
                 )
             }
         }

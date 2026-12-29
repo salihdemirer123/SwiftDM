@@ -119,6 +119,26 @@ class ShareDownloadActivity : ComponentActivity() {
                                 finish()
                             }
                         }
+                    },
+                    onOpenAuthLogin = { platform ->
+                        downloadViewModel.dismissYtDlpSheet()
+                        val openBrowser = Intent(this@ShareDownloadActivity, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            if (platform != null) {
+                                putExtra(MainActivity.EXTRA_OPEN_URL, platform.loginUrl)
+                            }
+                        }
+                        startActivity(openBrowser)
+                        finish()
+                    },
+                    onOpenInBrowser = { targetUrl ->
+                        downloadViewModel.dismissYtDlpSheet()
+                        val openBrowser = Intent(this@ShareDownloadActivity, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            putExtra(MainActivity.EXTRA_OPEN_URL, targetUrl)
+                        }
+                        startActivity(openBrowser)
+                        finish()
                     }
                 )
             }

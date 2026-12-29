@@ -34,8 +34,8 @@ Get the latest signed APK directly from **[GitHub Releases](https://github.com/s
 
 | Architecture | File | Recommended For |
 | :--- | :--- | :--- |
-| **`arm64-v8a`** | `SwiftDM-v1.0.0-arm64-v8a.apk` | **Modern 64-bit Android phones (95%+ of devices)** |
-| **`armeabi-v7a`** | `SwiftDM-v1.0.0-armeabi-v7a.apk` | Older 32-bit Android devices |
+| **`arm64-v8a`** | `SwiftDM-v1.1.0-arm64-v8a.apk` | **Modern 64-bit Android phones (95%+ of devices)** |
+| **`armeabi-v7a`** | `SwiftDM-v1.1.0-armeabi-v7a.apk` | Older 32-bit Android devices |
 
 ### Automatic Updates (Obtainium)
 Prefer automatic updates directly from GitHub? Add `https://github.com/salihdemirer123/SwiftDM` in **[Obtainium](https://github.com/ImranR98/Obtainium)** — SwiftDM follows clean ABI-tagged GitHub Release naming so Obtainium detects your architecture automatically.
@@ -93,7 +93,10 @@ Prefer automatic updates directly from GitHub? Add `https://github.com/salihdemi
   - Remuxes segments losslessly into standard `.mp4` via bundled FFmpeg (`-c copy -bsf:a aac_adtstoasc -movflags +faststart`) for smooth playback across every Android video player.
 - **Fast YouTube & Social Media Support (Share Intent + In-Browser)**
   - Share any link from **YouTube, X (Twitter), Instagram, TikTok, Reddit, Twitch, Vimeo**, and more directly to **SwiftDM** for an instant translucent quality picker without opening the full browser.
-  - **Hybrid Extraction Engine:** Ultra-fast YouTube extraction via **NewPipeExtractor** (~3s) routed to the 8-thread OkHttp engine, paired with **yt-dlp** + one-tap in-app engine updater (`yt-dlp`) for broad social media coverage.
+  - **Hybrid Extraction Engine:** Ultra-fast YouTube extraction via **NewPipeExtractor** (~3s) routed to the 8-thread OkHttp engine, paired with **yt-dlp** (with automatic 24-hour background self-updates) for broad social media coverage.
+- **Social Sessions Manager & Anonymous-First Cookie Bridge (`v1.1`)**
+  - Built-in **Sessions (Cookies)** manager for **TikTok, Instagram, X (Twitter), and YouTube** with real auth-cookie detection (`sessionid`, `sid_tt`, `ds_user_id`, `auth_token`, `SAPISID`) and per-platform cookie clearing.
+  - All requests run **anonymous by default**; if a post hits age/login restrictions, SwiftDM temporarily bridges live GeckoView cookies for that single request (immediately wiping the temp file afterward) or opens it straight inside GeckoView with one tap.
 - **Clean, Bilingual & Privacy-First**
   - Full **English & Turkish** UI with first-launch language picker and one-tap `EN / TR` switcher.
   - **Zero ads, zero analytics, zero trackers.**

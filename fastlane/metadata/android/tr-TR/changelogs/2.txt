@@ -1,0 +1,6 @@
+SwiftDM v1.1.0:
+- TikTok, Instagram, X (Twitter) ve YouTube için canlı oturum göstergeli Kurabiye (Oturumlar) ekranı ve tek tıkla çerez temizleme
+- Önce anonim çalışan, giriş/yaş engeli çıktığında GeckoView canlı çerez köprüsüyle sessizce tekrar deneyen akıllı indirme akışı
+- Bot korumasına takılan gönderiler için tek tıkla "Tarayıcıda Aç" yakalama kısayolu
+- İndirmelerle çakışmayan, 24 saatte bir çalışan arka plan yt-dlp otomatik güncelleyici
+- Tarayıcı üst çubuğuna tek dokunuşla Ana Sayfa (Home) butonu

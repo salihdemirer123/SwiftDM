@@ -22,6 +22,7 @@ data class AppStrings(
     val chooseLanguageTitle: String,
     val chooseLanguageSubtitle: String,
     // Browser top bar
+    val home: String,
     val back: String,
     val forward: String,
     val urlPlaceholder: String,
@@ -129,13 +130,28 @@ data class AppStrings(
     val ytDlpUpdateErrMsg: (String) -> String,
     val threadsParen: (Int) -> String,
     val unknownDownloadError: String,
-    val mediaFallbackName: String
+    val mediaFallbackName: String,
+    // Cookie / Sessions UI & Auth fallback
+    val sessionsTitle: String,
+    val sessionsSubtitle: String,
+    val signedIn: String,
+    val notSignedIn: String,
+    val tapToSignIn: String,
+    val logoutClear: String,
+    val sessionClearedToast: (String) -> String,
+    val authRequiredError: String,
+    val openPlatformLogin: (String) -> String,
+    val retryingWithCookies: String,
+    val sessionsButtonTooltip: String,
+    val botBlockedHint: String,
+    val openInBrowser: String
 )
 
 val TurkishStrings = AppStrings(
     langCode = "tr",
     chooseLanguageTitle = "Dil Seçin / Choose Language",
     chooseLanguageSubtitle = "Uygulama dilini seçin. İstediğiniz zaman İndirmeler ekranından değiştirebilirsiniz.",
+    home = "Ana Sayfa",
     back = "Geri",
     forward = "İleri",
     urlPlaceholder = "URL girin veya arama yapın",
@@ -237,13 +253,27 @@ val TurkishStrings = AppStrings(
     ytDlpUpdateErrMsg = { err -> "Güncelleme hatası: $err" },
     threadsParen = { n -> "($n parça)" },
     unknownDownloadError = "Bilinmeyen indirme hatası",
-    mediaFallbackName = "Medya"
+    mediaFallbackName = "Medya",
+    sessionsTitle = "Oturumlar (Kurabiye)",
+    sessionsSubtitle = "Girişler yalnızca cihazındaki GeckoView içinde kalır. İndirmeler önce anonim denenir; sadece yaş/giriş engeli çıkarsa çerezler geçici olarak kullanılır.",
+    signedIn = "Giriş Yapıldı",
+    notSignedIn = "Giriş Yapılmadı",
+    tapToSignIn = "Giriş yapmak için dokun",
+    logoutClear = "Çıkış Yap",
+    sessionClearedToast = { name -> "$name oturumu ve çerezleri temizlendi" },
+    authRequiredError = "Bu gönderi giriş/yaş doğrulaması gerektiriyor",
+    openPlatformLogin = { name -> "$name Giriş / Oturumlar" },
+    retryingWithCookies = "Oturum çerezleriyle deneniyor...",
+    sessionsButtonTooltip = "Oturumlar",
+    botBlockedHint = "Platform bot koruması yt-dlp isteğini engelledi. Videoyu SwiftDM tarayıcısında açarak doğrudan yakalayabilirsiniz.",
+    openInBrowser = "Tarayıcıda Aç"
 )
 
 val EnglishStrings = AppStrings(
     langCode = "en",
     chooseLanguageTitle = "Choose Language / Dil Seçin",
     chooseLanguageSubtitle = "Select your preferred language. You can switch it anytime from the Downloads screen.",
+    home = "Home",
     back = "Back",
     forward = "Forward",
     urlPlaceholder = "Enter URL or search",
@@ -345,7 +375,20 @@ val EnglishStrings = AppStrings(
     ytDlpUpdateErrMsg = { err -> "Update error: $err" },
     threadsParen = { n -> "($n threads)" },
     unknownDownloadError = "Unknown download error",
-    mediaFallbackName = "Media"
+    mediaFallbackName = "Media",
+    sessionsTitle = "Sessions (Cookies)",
+    sessionsSubtitle = "Logins stay locally inside GeckoView. Downloads always try anonymous first and only use a temporary cookie snapshot when sign-in or age verification is required.",
+    signedIn = "Signed In",
+    notSignedIn = "Not Signed In",
+    tapToSignIn = "Tap to sign in",
+    logoutClear = "Clear",
+    sessionClearedToast = { name -> "$name cookies cleared" },
+    authRequiredError = "This post requires sign-in or age verification",
+    openPlatformLogin = { name -> "Sign in to $name" },
+    retryingWithCookies = "Retrying with session cookies...",
+    sessionsButtonTooltip = "Sessions",
+    botBlockedHint = "Platform anti-bot blocked yt-dlp. Open the video in SwiftDM's browser to capture and download it directly.",
+    openInBrowser = "Open in Browser"
 )
 
 val LocalAppStrings = staticCompositionLocalOf { TurkishStrings }

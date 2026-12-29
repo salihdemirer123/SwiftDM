@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,6 +71,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.idm.mobile.cookies.CookieBridgeManager
+import com.idm.mobile.cookies.SocialPlatform
 import com.idm.mobile.download.DownloadStatus
 import com.idm.mobile.download.ytdlp.SupportedPlatformMatcher
 import com.idm.mobile.media.CapturedMedia
@@ -89,8 +92,6 @@ fun BrowserScreen(
     val downloads by downloadViewModel.downloads.collectAsState()
     val hlsInspectionState by downloadViewModel.hlsInspectionState.collectAsState()
     val ytDlpSheetState by downloadViewModel.ytDlpSheetState.collectAsState()
-    val ytDlpUpdateState by downloadViewModel.ytDlpUpdateState.collectAsState()
-    val ytDlpVersion by downloadViewModel.ytDlpVersion.collectAsState()
     val needsFirstLaunchLanguage by LanguageManager.needsFirstLaunchChoice.collectAsState()
     val strings = LocalAppStrings.current
 
@@ -219,6 +220,10 @@ fun BrowserScreen(
                     canGoForward = uiState.canGoForward,
                     isLoading = uiState.isLoading,
                     hasActiveDownloads = activeDownloadCount > 0,
+                    onHomeClick = {
+                        focusManager.clearFocus()
+                        viewModel.goHome()
+                    },
                     onBackClick = {
                         focusManager.clearFocus()
                         viewModel.goBack()
@@ -347,18 +352,35 @@ fun BrowserScreen(
                         Toast.makeText(context, strings.downloadStarted(startedName), Toast.LENGTH_SHORT).show()
                     }
                 }
+            },
+            onOpenAuthLogin = { platform ->
+                downloadViewModel.dismissYtDlpSheet()
+                if (platform != null) {
+                    showDownloadsScreen = false
+                    viewModel.loadInput(platform.loginUrl)
+                } else {
+                    showDownloadsScreen = true
+                }
+            },
+            onOpenInBrowser = { targetUrl ->
+                downloadViewModel.dismissYtDlpSheet()
+                showDownloadsScreen = false
+                viewModel.loadInput(targetUrl)
             }
         )
 
         if (showDownloadsScreen) {
             DownloadsScreen(
                 downloads = downloads,
-                ytDlpVersion = ytDlpVersion,
-                ytDlpUpdateState = ytDlpUpdateState,
-                onRefreshYtDlpVersion = { downloadViewModel.refreshYtDlpVersion() },
-                onUpdateYtDlpClick = { downloadViewModel.updateYtDlpEngine() },
-                onClearYtDlpUpdateState = { downloadViewModel.clearYtDlpUpdateState() },
                 onBack = { showDownloadsScreen = false },
+                onOpenPlatformLogin = { platform ->
+                    showDownloadsScreen = false
+                    viewModel.loadInput(platform.loginUrl)
+                },
+                onOpenUrlInBrowser = { targetUrl ->
+                    showDownloadsScreen = false
+                    viewModel.loadInput(targetUrl)
+                },
                 onPause = { downloadViewModel.pauseDownload(it) },
                 onResume = { downloadViewModel.resumeDownload(it) },
                 onCancel = { downloadViewModel.cancelDownload(it) },
@@ -387,6 +409,7 @@ private fun BrowserTopBar(
     canGoForward: Boolean,
     isLoading: Boolean,
     hasActiveDownloads: Boolean,
+    onHomeClick: () -> Unit,
     onBackClick: () -> Unit,
     onForwardClick: () -> Unit,
     onReloadOrStopClick: () -> Unit,
@@ -407,9 +430,19 @@ private fun BrowserTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
+                onClick = onHomeClick,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Home,
+                    contentDescription = strings.home
+                )
+            }
+
+            IconButton(
                 onClick = onBackClick,
                 enabled = canGoBack,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(38.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -417,15 +450,16 @@ private fun BrowserTopBar(
                 )
             }
 
-            IconButton(
-                onClick = onForwardClick,
-                enabled = canGoForward,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = strings.forward
-                )
+            if (canGoForward) {
+                IconButton(
+                    onClick = onForwardClick,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = strings.forward
+                    )
+                }
             }
 
             Surface(

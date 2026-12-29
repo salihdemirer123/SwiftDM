@@ -1,6 +1,7 @@
 package com.idm.mobile.media
 
 import android.util.Log
+import com.idm.mobile.cookies.CookieBridgeManager
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -18,6 +19,17 @@ object MediaSnifferBridge {
 
     private val _detectedMedia = MutableSharedFlow<CapturedMedia>(extraBufferCapacity = 64)
     val detectedMedia: SharedFlow<CapturedMedia> = _detectedMedia.asSharedFlow()
+
+    private val portDelegate = object : WebExtension.PortDelegate {
+        override fun onPortMessage(message: Any, port: WebExtension.Port) {
+            val json = message as? JSONObject ?: return
+            CookieBridgeManager.handlePortResponse(json)
+        }
+
+        override fun onDisconnect(port: WebExtension.Port) {
+            CookieBridgeManager.onPortDisconnected(port)
+        }
+    }
 
     private val messageDelegate = object : WebExtension.MessageDelegate {
         override fun onMessage(
@@ -45,6 +57,11 @@ object MediaSnifferBridge {
             _detectedMedia.tryEmit(media)
             return null
         }
+
+        override fun onConnect(port: WebExtension.Port) {
+            port.setDelegate(portDelegate)
+            CookieBridgeManager.onPortConnected(port)
+        }
     }
 
     fun install(runtime: GeckoRuntime) {
@@ -54,7 +71,7 @@ object MediaSnifferBridge {
                 { extension ->
                     if (extension != null) {
                         extension.setMessageDelegate(messageDelegate, NATIVE_APP_NAME)
-                        Log.i(TAG, "Built-in WebExtension installed & message delegate attached: ${extension.id}")
+                        Log.i(TAG, "Built-in WebExtension installed & message/port delegate attached: ${extension.id}")
                     } else {
                         Log.e(TAG, "Built-in WebExtension returned null")
                     }

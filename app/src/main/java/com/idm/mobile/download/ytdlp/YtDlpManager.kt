@@ -3,6 +3,9 @@ package com.idm.mobile.download.ytdlp
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.idm.mobile.cookies.CookieBridgeManager
+import com.idm.mobile.cookies.ExportedCookieSnapshot
+import com.idm.mobile.cookies.SocialPlatform
 import com.idm.mobile.download.DownloadFormatting
 import com.idm.mobile.ui.i18n.LanguageManager
 import com.yausername.ffmpeg.FFmpeg
@@ -28,6 +31,13 @@ import java.io.IOException
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+class YtDlpAuthRequiredException(
+    val platform: SocialPlatform?,
+    override val message: String,
+    cause: Throwable? = null
+) : IOException(message, cause)
 
 data class YtDlpDownloadProgress(
     val percent: Int,
@@ -78,10 +88,15 @@ private data class CachedVideoEntry(
 object YtDlpManager {
 
     private const val TAG = "YtDlpManager"
+    private const val PREFS_NAME = "idm_mobile_prefs"
+    private const val KEY_LAST_UPDATE_CHECK_MS = "ytdlp_last_update_check_ms"
+    private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L // 24 hours
     private const val CACHE_MAX_AGE_MS = 10 * 60 * 1000L // 10 minutes
     private const val MAX_RAM_CACHE_ENTRIES = 20
 
     private val initMutex = Mutex()
+    private val updateMutex = Mutex()
+    private val activeExecutions = AtomicInteger(0)
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile
     private var initialized = false
@@ -98,19 +113,82 @@ object YtDlpManager {
     private val TOTAL_SIZE_REGEX = Regex("""of\s+~?\s*([\d.]+)\s*(K|M|G)?i?B""", RegexOption.IGNORE_CASE)
     private val FORMAT_SUFFIX_REGEX = Regex("""\.f\d+$""")
 
+    private val AUTH_ERROR_MARKERS = listOf(
+        "log in for access",
+        "not be comfortable for some audiences",
+        "sign in",
+        "--cookies",
+        "cookies-from-browser",
+        "18 years",
+        "age-restricted",
+        "confirm your age",
+        "not a bot",
+        "login required",
+        "authentication required",
+        "inappropriate for some users",
+        "rate-limit reached or login required",
+        "requested content is not available",
+        "private video",
+        "members-only"
+    )
+
+    fun isAuthRequiredError(rawMessage: String?): Boolean {
+        if (rawMessage.isNullOrBlank()) return false
+        val lower = rawMessage.lowercase(Locale.ROOT)
+        return AUTH_ERROR_MARKERS.any { lower.contains(it) }
+    }
+
+    fun isBotBlockedError(rawMessage: String?): Boolean {
+        if (rawMessage.isNullOrBlank()) return false
+        val lower = rawMessage.lowercase(Locale.ROOT)
+        return lower.contains("status code 0") ||
+            lower.contains("impersonat") ||
+            lower.contains("unable to extract webpage video data") ||
+            lower.contains("blocked by") ||
+            lower.contains("bot koruması") ||
+            lower.contains("anti-bot blocked")
+    }
+
+    /**
+     * Initializes YoutubeDL & FFmpeg off the main thread and checks for yt-dlp updates at most
+     * once every 24 hours (avoiding GitHub API rate-limits), synchronized so it never collides
+     * with active yt-dlp downloads or extractions.
+     */
     fun prewarmAndAutoUpdateAsync(context: Context) {
         val appContext = context.applicationContext
         backgroundScope.launch {
             runCatching {
                 ensureInitialized(appContext)
-                if (!autoUpdateCheckedThisSession) {
-                    autoUpdateCheckedThisSession = true
+                if (autoUpdateCheckedThisSession) return@launch
+                autoUpdateCheckedThisSession = true
+
+                val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val lastCheckMs = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastCheckMs < UPDATE_CHECK_INTERVAL_MS) {
+                    Log.d(TAG, "Skipping yt-dlp auto-update (last checked ${(nowMs - lastCheckMs) / 3600000L}h ago)")
+                    return@launch
+                }
+
+                // Never update binary while an active yt-dlp download/extraction is running
+                if (activeExecutions.get() > 0) {
+                    autoUpdateCheckedThisSession = false
+                    Log.d(TAG, "Deferring yt-dlp auto-update while ${activeExecutions.get()} task(s) active")
+                    return@launch
+                }
+
+                updateMutex.withLock {
+                    if (activeExecutions.get() > 0) {
+                        autoUpdateCheckedThisSession = false
+                        return@withLock
+                    }
                     val status = YoutubeDL.getInstance().updateYoutubeDL(
                         appContext,
                         YoutubeDL.UpdateChannel._STABLE
                     )
+                    prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_MS, System.currentTimeMillis()).apply()
                     val ver = YoutubeDL.version(appContext).orEmpty()
-                    Log.i(TAG, "Silent startup yt-dlp auto-update: $status (version=$ver)")
+                    Log.i(TAG, "24h background yt-dlp auto-update: $status (version=$ver)")
                 }
             }.onFailure {
                 Log.w(TAG, "Silent startup yt-dlp init/update skipped: ${it.message}")
@@ -295,40 +373,39 @@ object YtDlpManager {
 
         ensureInitialized(context)
         val startTime = System.currentTimeMillis()
-        val processId = "info_${UUID.randomUUID()}"
-        val ytdlpCacheDir = File(context.cacheDir, "ytdlp_cache").apply { mkdirs() }
-
-        val request = YoutubeDLRequest(normalizedUrl).apply {
-            addOption("--dump-single-json")
-            addOption("--no-playlist")
-            addOption("--force-ipv4")
-            addOption("--no-warnings")
-            addOption("--no-check-certificates")
-            addOption("--socket-timeout", "20")
-            addOption("--cache-dir", ytdlpCacheDir.absolutePath)
-        }
-
-        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
-        }
-
         val jsonText = try {
-            val response = YoutubeDL.getInstance().execute(request, processId, null)
-            val out = response.out.orEmpty()
-            if (out.isBlank()) {
-                throw IOException(response.err.take(200).ifBlank { "Boş yt-dlp yanıtı" })
-            }
-            out
+            // Always try anonymous (cookie-free) first to avoid risking account restrictions
+            runDumpSingleJson(context, normalizedUrl, cookieSnapshot = null)
         } catch (ce: CancellationException) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
             throw ce
         } catch (e: Exception) {
-            if (!currentCoroutineContext().isActive) {
-                throw CancellationException("Çözümleme iptal edildi", e)
+            if (!isAuthRequiredError(e.message)) {
+                throw e
             }
-            throw e
-        } finally {
-            cancelHandle?.dispose()
+            val platform = SocialPlatform.fromUrl(normalizedUrl)
+            val snapshot = if (platform != null) {
+                CookieBridgeManager.exportTempCookiesIfLoggedIn(context, platform)
+            } else {
+                null
+            }
+            if (snapshot == null) {
+                val s = LanguageManager.strings(context)
+                throw YtDlpAuthRequiredException(platform, s.authRequiredError, e)
+            }
+            try {
+                Log.i(TAG, "Auth error during fetchVideoInfo for ${platform?.displayName}; retrying with live cookies (${snapshot.cookieCount})")
+                runDumpSingleJson(context, normalizedUrl, cookieSnapshot = snapshot)
+            } catch (ce2: CancellationException) {
+                throw ce2
+            } catch (e2: Exception) {
+                if (isAuthRequiredError(e2.message)) {
+                    val s = LanguageManager.strings(context)
+                    throw YtDlpAuthRequiredException(platform, s.authRequiredError, e2)
+                }
+                throw e2
+            } finally {
+                snapshot.cookieFile.delete()
+            }
         }
 
         val root = extractJsonObject(jsonText)
@@ -358,6 +435,61 @@ object YtDlpManager {
         val elapsed = System.currentTimeMillis() - startTime
         Log.i(TAG, "fetchVideoInfo succeeded in ${elapsed}ms for $normalizedUrl (${options.size} options)")
         return result
+    }
+
+    private suspend fun runDumpSingleJson(
+        context: Context,
+        normalizedUrl: String,
+        cookieSnapshot: ExportedCookieSnapshot?
+    ): String {
+        // Wait if a background 24h update is currently swapping yt-dlp files
+        updateMutex.withLock { /* barrier only */ }
+        activeExecutions.incrementAndGet()
+        val processId = "info_${UUID.randomUUID()}"
+        val ytdlpCacheDir = File(context.cacheDir, "ytdlp_cache").apply { mkdirs() }
+
+        val request = YoutubeDLRequest(normalizedUrl).apply {
+            addOption("--dump-single-json")
+            addOption("--no-playlist")
+            addOption("--force-ipv4")
+            addOption("--no-warnings")
+            addOption("--no-check-certificates")
+            addOption("--socket-timeout", "20")
+            addOption("--cache-dir", ytdlpCacheDir.absolutePath)
+            if (cookieSnapshot != null) {
+                addOption("--cookies", cookieSnapshot.cookieFile.absolutePath)
+                // TikTok's yt-dlp web extractor expects a desktop UA; overriding it with Android Mobile UA
+                // causes TikTok to serve a stripped mobile shell (status code 0). Keep GeckoView UA for others.
+                val isTikTok = SocialPlatform.fromUrl(normalizedUrl) == SocialPlatform.TIKTOK
+                if (!isTikTok && cookieSnapshot.userAgent.isNotBlank()) {
+                    addOption("--user-agent", cookieSnapshot.userAgent)
+                }
+            }
+        }
+
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
+        }
+
+        return try {
+            val response = YoutubeDL.getInstance().execute(request, processId, null)
+            val out = response.out.orEmpty()
+            if (out.isBlank()) {
+                throw IOException(response.err.take(300).ifBlank { "Empty yt-dlp response" })
+            }
+            out
+        } catch (ce: CancellationException) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
+            throw ce
+        } catch (e: Exception) {
+            if (!currentCoroutineContext().isActive) {
+                throw CancellationException("Extraction cancelled", e)
+            }
+            throw e
+        } finally {
+            cancelHandle?.dispose()
+            activeExecutions.decrementAndGet()
+        }
     }
 
     private fun cacheResultInRam(normalizedUrl: String, result: YtDlpVideoResult) {
@@ -393,6 +525,7 @@ object YtDlpManager {
                     context = context,
                     normalizedUrl = normalizedUrl,
                     cachedInfoFile = cachedInfoFile,
+                    cookieSnapshot = null,
                     formatSelector = formatSelector,
                     audioFormat = audioFormat,
                     workDir = workDir,
@@ -409,28 +542,91 @@ object YtDlpManager {
             }
         }
 
-        executeDownloadRequest(
-            context = context,
-            normalizedUrl = normalizedUrl,
-            cachedInfoFile = null,
-            formatSelector = formatSelector,
-            audioFormat = audioFormat,
-            workDir = workDir,
-            processId = "${processId}_fresh",
-            onProgress = onProgress
-        )
+        // Anonymous-first attempt (zero cookie risk by default)
+        try {
+            return@withContext executeDownloadRequest(
+                context = context,
+                normalizedUrl = normalizedUrl,
+                cachedInfoFile = null,
+                cookieSnapshot = null,
+                formatSelector = formatSelector,
+                audioFormat = audioFormat,
+                workDir = workDir,
+                processId = "${processId}_fresh",
+                onProgress = onProgress
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            if (!currentCoroutineContext().isActive) throw CancellationException("İndirme durduruldu", e)
+            if (!isAuthRequiredError(e.message)) {
+                throw e
+            }
+
+            // Smart Auth Fallback: check live GeckoView session for this platform
+            val platform = SocialPlatform.fromUrl(normalizedUrl)
+            val snapshot = if (platform != null) {
+                CookieBridgeManager.exportTempCookiesIfLoggedIn(context, platform)
+            } else {
+                null
+            }
+            if (snapshot == null) {
+                val s = LanguageManager.strings(context)
+                throw YtDlpAuthRequiredException(platform, s.authRequiredError, e)
+            }
+
+            try {
+                Log.i(TAG, "Auth error during download for ${platform?.displayName}; retrying silently with live cookies (${snapshot.cookieCount})")
+                val s = LanguageManager.strings(context)
+                onProgress(
+                    YtDlpDownloadProgress(
+                        percent = 0,
+                        downloadedBytes = 0L,
+                        totalBytes = -1L,
+                        speedBytesPerSec = 0L,
+                        phase = s.retryingWithCookies
+                    )
+                )
+                return@withContext executeDownloadRequest(
+                    context = context,
+                    normalizedUrl = normalizedUrl,
+                    cachedInfoFile = null,
+                    cookieSnapshot = snapshot,
+                    formatSelector = formatSelector,
+                    audioFormat = audioFormat,
+                    workDir = workDir,
+                    processId = "${processId}_auth",
+                    onProgress = onProgress
+                )
+            } catch (ce2: CancellationException) {
+                throw ce2
+            } catch (e2: Exception) {
+                if (!currentCoroutineContext().isActive) throw CancellationException("İndirme durduruldu", e2)
+                if (isAuthRequiredError(e2.message)) {
+                    val s = LanguageManager.strings(context)
+                    throw YtDlpAuthRequiredException(platform, s.authRequiredError, e2)
+                }
+                throw e2
+            } finally {
+                // Always wipe temporary cookies.txt photocopy immediately; GeckoView session stays untouched
+                snapshot.cookieFile.delete()
+            }
+        }
     }
 
     private suspend fun executeDownloadRequest(
         context: Context,
         normalizedUrl: String,
         cachedInfoFile: File?,
+        cookieSnapshot: ExportedCookieSnapshot?,
         formatSelector: String,
         audioFormat: String,
         workDir: File,
         processId: String,
         onProgress: (YtDlpDownloadProgress) -> Unit
     ): YtDlpDownloadResult {
+        updateMutex.withLock { /* wait if 24h update is in progress */ }
+        activeExecutions.incrementAndGet()
         val isAudioOnly = audioFormat.isNotBlank()
         val outputTemplate = File(workDir, "%(title).75s.%(ext)s").absolutePath
         val ytdlpCacheDir = File(context.cacheDir, "ytdlp_cache").apply { mkdirs() }
@@ -452,6 +648,15 @@ object YtDlpManager {
             addOption("--no-check-certificates")
             addOption("--socket-timeout", "25")
             addOption("--cache-dir", ytdlpCacheDir.absolutePath)
+            if (cookieSnapshot != null) {
+                addOption("--cookies", cookieSnapshot.cookieFile.absolutePath)
+                // TikTok's yt-dlp web extractor expects a desktop UA; overriding it with Android Mobile UA
+                // causes TikTok to serve a stripped mobile shell (status code 0). Keep GeckoView UA for others.
+                val isTikTok = SocialPlatform.fromUrl(normalizedUrl) == SocialPlatform.TIKTOK
+                if (!isTikTok && cookieSnapshot.userAgent.isNotBlank()) {
+                    addOption("--user-agent", cookieSnapshot.userAgent)
+                }
+            }
             addOption("-o", outputTemplate)
             if (isAudioOnly) {
                 addOption("-f", formatSelector.ifBlank { "bestaudio/best" })
@@ -566,6 +771,7 @@ object YtDlpManager {
             throw e
         } finally {
             cancelHandle?.dispose()
+            activeExecutions.decrementAndGet()
         }
 
         if (!currentCoroutineContext().isActive) {

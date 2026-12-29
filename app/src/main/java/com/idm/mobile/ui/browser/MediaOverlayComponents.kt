@@ -29,12 +29,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,9 +75,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.idm.mobile.cookies.SocialPlatform
 import com.idm.mobile.download.hls.HlsVariant
 import com.idm.mobile.download.ytdlp.SupportedPlatformMatcher
 import com.idm.mobile.download.ytdlp.YtDlpFormatOption
+import com.idm.mobile.download.ytdlp.YtDlpManager
 import com.idm.mobile.download.ytdlp.YtDlpVideoResult
 import com.idm.mobile.media.CapturedMedia
 import com.idm.mobile.ui.downloads.HlsInspectionState
@@ -741,7 +745,9 @@ fun YtDlpFormatBottomSheet(
     onDismiss: () -> Unit,
     onAnalyzeFull: (String) -> Unit,
     onQuickPreset: (url: String, maxHeight: Int?, audioFormat: String) -> Unit,
-    onSelectOption: (YtDlpVideoResult, YtDlpFormatOption) -> Unit
+    onSelectOption: (YtDlpVideoResult, YtDlpFormatOption) -> Unit,
+    onOpenAuthLogin: (SocialPlatform?) -> Unit = {},
+    onOpenInBrowser: (String) -> Unit = {}
 ) {
     if (state is YtDlpSheetState.Idle) return
 
@@ -913,6 +919,7 @@ fun YtDlpFormatBottomSheet(
                 }
 
                 is YtDlpSheetState.Error -> {
+                    val isBotBlocked = state.authPlatform == null && YtDlpManager.isBotBlockedError(state.message)
                     Text(
                         text = strings.resolveFailedTitle,
                         style = MaterialTheme.typography.titleMedium,
@@ -921,11 +928,40 @@ fun YtDlpFormatBottomSheet(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = state.message,
+                        text = if (isBotBlocked) strings.botBlockedHint else state.message,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
+                    if (state.authPlatform != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { onOpenAuthLogin(state.authPlatform) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Cookie,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.openPlatformLogin(state.authPlatform.displayName))
+                        }
+                    } else if (isBotBlocked) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { onOpenInBrowser(state.url) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInBrowser,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.openInBrowser)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)

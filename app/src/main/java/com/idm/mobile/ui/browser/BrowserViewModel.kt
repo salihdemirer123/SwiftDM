@@ -276,6 +276,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         geckoSession.loadUri(targetUrl)
     }
 
+    fun goHome() {
+        loadInput(UrlFormatter.DEFAULT_HOME_URL)
+    }
+
     fun goBack() {
         if (_uiState.value.canGoBack) {
             geckoSession.goBack()
